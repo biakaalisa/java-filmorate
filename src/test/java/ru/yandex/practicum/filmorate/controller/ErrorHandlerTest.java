@@ -80,15 +80,11 @@ class ErrorHandlerTest {
     void shouldReturn404WhenUpdatingNonexistentUser()
             throws Exception {
 
-        String json = """
-                {
-                    "id": 999999,
-                    "email": "user@test.com",
-                    "login": "user",
-                    "name": "User",
-                    "birthday": "2000-01-01"
-                }
-                """;
+        String json = "{\"id\":999999,"
+                + "\"email\":\"user@test.com\","
+                + "\"login\":\"user\","
+                + "\"name\":\"User\","
+                + "\"birthday\":\"2000-01-01\"}";
 
         mockMvc.perform(put("/users")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -98,13 +94,10 @@ class ErrorHandlerTest {
     }
 
     private String createUserJson(String email, String login) {
-        return """
-                {
-                    "email": "%s",
-                    "login": "%s",
-                    "name": "Test User",
-                    "birthday": "2000-01-01"
-                }
-                """.formatted(email, login);
+        return ("{\"email\":\"%s\","
+                + "\"login\":\"%s\","
+                + "\"name\":\"Test User\","
+                + "\"birthday\":\"2000-01-01\"}")
+                .formatted(email, login);
     }
 }
