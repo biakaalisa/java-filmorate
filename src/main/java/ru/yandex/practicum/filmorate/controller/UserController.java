@@ -1,99 +1,106 @@
 package ru.yandex.practicum.filmorate.controller;
 
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-import ru.yandex.practicum.filmorate.exception.ValidationException;
+import org.springframework.web.bind.annotation.*;
+import ru.yandex.practicum.filmorate.model.Film;
 import ru.yandex.practicum.filmorate.model.User;
 import ru.yandex.practicum.filmorate.service.UserService;
 
-import java.time.LocalDate;
-import java.util.Collection;
+import java.util.List;
 
 @Slf4j
 @RestController
 @RequestMapping("/users")
+@RequiredArgsConstructor
 public class UserController {
+
     private final UserService userService;
 
-    @Autowired
-    public UserController(UserService userService) {
-        this.userService = userService;
+    @GetMapping
+    public List<User> findAll() {
+        log.info("Получен список пользователей");
+        return userService.findAll();
+    }
+
+    @GetMapping("/{id}")
+    public User findById(@PathVariable Long id) {
+        log.info("Получен пользователь с id {}", id);
+        return userService.findById(id);
     }
 
     @PostMapping
-    public User createUser(@RequestBody User user) {
-        validateUser(user);
-        User createdUser = userService.createUser(user);
-        log.info("Добавлен пользователь: id={}", createdUser.getId());
+    public User create(@Valid @RequestBody User user) {
+        User createdUser = userService.create(user);
+        log.info("Добавлен пользователь: {}", createdUser);
         return createdUser;
     }
 
     @PutMapping
-    public User updateUser(@RequestBody User user) {
-        validateUser(user);
-        User updatedUser = userService.updateUser(user);
-        log.info("Обновлён пользователь: id={}", updatedUser.getId());
+    public User update(@Valid @RequestBody User user) {
+        User updatedUser = userService.update(user);
+        log.info("Обновлён пользователь: {}", updatedUser);
         return updatedUser;
     }
 
-    @GetMapping
-    public Collection<User> getUsers() {
-        log.info("Вызван метод получения всех пользователей");
-        return userService.getUsers();
-    }
-
-    @GetMapping("/{id}")
-    public User getUserById(@PathVariable int id) {
-        log.info("Вызван метод получения пользователя по id={}", id);
-        return userService.getUserById(id);
+    @DeleteMapping("/{userId}")
+    public void delete(@PathVariable("userId") Long userId) {
+        userService.delete(userId);
+        log.info("Удалён пользователь с id {}", userId);
     }
 
     @PutMapping("/{id}/friends/{friendId}")
-    public void addFriend(@PathVariable int id, @PathVariable int friendId) {
+    public void addFriend(
+            @PathVariable Long id,
+            @PathVariable Long friendId
+    ) {
+        log.info(
+                "Пользователь {} добавил в друзья пользователя {}",
+                id,
+                friendId
+        );
+
         userService.addFriend(id, friendId);
     }
 
     @DeleteMapping("/{id}/friends/{friendId}")
-    public void removeFriend(@PathVariable int id, @PathVariable int friendId) {
+    public void removeFriend(
+            @PathVariable Long id,
+            @PathVariable Long friendId
+    ) {
+        log.info(
+                "Пользователь {} удалил из друзей пользователя {}",
+                id,
+                friendId
+        );
+
         userService.removeFriend(id, friendId);
     }
 
     @GetMapping("/{id}/friends")
-    public Collection<User> getFriends(@PathVariable int id) {
-        log.info("Вызван метод получения друзей пользователя id={}", id);
+    public List<User> getFriends(@PathVariable Long id) {
+        log.info("Получен список друзей пользователя {}", id);
+
         return userService.getFriends(id);
     }
 
     @GetMapping("/{id}/friends/common/{otherId}")
-    public Collection<User> getCommonFriends(@PathVariable int id, @PathVariable int otherId) {
-        log.info("Вызван метод получения общих друзей пользователей id={} и otherId={}", id, otherId);
+    public List<User> getCommonFriends(
+            @PathVariable Long id,
+            @PathVariable Long otherId
+    ) {
+        log.info(
+                "Получен список общих друзей пользователей {} и {}",
+                id,
+                otherId
+        );
+
         return userService.getCommonFriends(id, otherId);
     }
 
-    private void validateUser(User user) {
-        if (user == null) {
-            log.warn("Передан пустой объект пользователя");
-            throw new ValidationException("Пользователь не может быть null");
-        }
-        if (user.getEmail() == null || user.getEmail().isBlank() || !user.getEmail().contains("@")) {
-            log.warn("Некорректная электронная почта: {}", user.getEmail());
-            throw new ValidationException("Электронная почта не может быть пустой и должна содержать символ @");
-        }
-        if (user.getLogin() == null || user.getLogin().isBlank() || user.getLogin().contains(" ")) {
-            log.warn("Некорректный логин: {}", user.getLogin());
-            throw new ValidationException("Логин не может быть пустым и содержать пробелы");
-        }
-        if (user.getBirthday() == null || user.getBirthday().isAfter(LocalDate.now())) {
-            log.warn("Некорректная дата рождения: {}", user.getBirthday());
-            throw new ValidationException("Дата рождения не может быть в будущем");
-        }
+    @GetMapping("/{id}/recommendations")
+    public List<Film> getRecommendations(@PathVariable Long id) {
+        return userService.getRecommendations(id);
     }
 }

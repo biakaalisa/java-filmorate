@@ -1,98 +1,200 @@
 package ru.yandex.practicum.filmorate.service;
 
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.practicum.filmorate.exception.NotFoundException;
 import ru.yandex.practicum.filmorate.exception.ValidationException;
+import ru.yandex.practicum.filmorate.model.Event;
+import ru.yandex.practicum.filmorate.model.EventType;
+import ru.yandex.practicum.filmorate.model.Operation;
+import ru.yandex.practicum.filmorate.storage.EventStorage;
+import ru.yandex.practicum.filmorate.model.Film;
 import ru.yandex.practicum.filmorate.model.User;
-import ru.yandex.practicum.filmorate.storage.user.UserStorage;
+import ru.yandex.practicum.filmorate.storage.FilmStorage;
+import ru.yandex.practicum.filmorate.storage.UserStorage;
 
-import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
-@Slf4j
 @Service
+@RequiredArgsConstructor
 public class UserService {
+
+    @Qualifier("userDbStorage")
     private final UserStorage userStorage;
 
-    @Autowired
-    public UserService(UserStorage userStorage) {
-        this.userStorage = userStorage;
+    private final EventStorage eventStorage;
+
+    @Qualifier("filmDbStorage")
+    private final FilmStorage filmStorage;
+
+    public List<User> findAll() {
+        return userStorage.findAll();
     }
 
-    public User createUser(User user) {
-        prepareUser(user);
+    public User create(User user) {
+        validateUser(user);
+        setUserName(user);
+
         return userStorage.create(user);
     }
 
-    public User updateUser(User user) {
-        getUserOrThrow(user.getId());
-        prepareUser(user);
+    public User update(User user) {
+        validateUser(user);
+
+        if (user.getId() == null || userStorage.findById(user.getId()).isEmpty()) {
+            throw new NotFoundException("Пользователь не найден");
+        }
+
+        setUserName(user);
+
         return userStorage.update(user);
     }
 
-    public Collection<User> getUsers() {
-        return userStorage.getAll();
+    public void delete(Long userId) {
+        findById(userId);
+        userStorage.delete(userId);
     }
 
-    public User getUserById(int id) {
-        return getUserOrThrow(id);
+    public User findById(Long id) {
+        return userStorage.findById(id)
+                .orElseThrow(() -> new NotFoundException(
+                        "Пользователь с id " + id + " не найден"
+                ));
     }
 
-    public void addFriend(int userId, int friendId) {
-        validateDifferentUsers(userId, friendId);
-        User user = getUserOrThrow(userId);
-        User friend = getUserOrThrow(friendId);
-        user.getFriends().add(friendId);
-        friend.getFriends().add(userId);
-        log.info("Пользователь {} добавил пользователя {} в друзья", userId, friendId);
-    }
+    @Transactional
+    public void addFriend(Long userId, Long friendId) {
+        findById(userId);
+        findById(friendId);
 
-    public void removeFriend(int userId, int friendId) {
-        validateDifferentUsers(userId, friendId);
-        User user = getUserOrThrow(userId);
-        User friend = getUserOrThrow(friendId);
-        user.getFriends().remove(friendId);
-        friend.getFriends().remove(userId);
-        log.info("Пользователь {} удалил пользователя {} из друзей", userId, friendId);
-    }
+        validateUsers(userId, friendId);
 
-    public List<User> getFriends(int userId) {
-        User user = getUserOrThrow(userId);
-        return user.getFriends().stream()
-                .map(this::getUserOrThrow)
-                .toList();
-    }
+        if (!userStorage.hasFriend(userId, friendId)) {
+            userStorage.addFriend(userId, friendId);
 
-    public List<User> getCommonFriends(int userId, int otherId) {
-        validateDifferentUsers(userId, otherId);
-        User user = getUserOrThrow(userId);
-        User otherUser = getUserOrThrow(otherId);
-        Set<Integer> otherFriends = otherUser.getFriends();
-        return user.getFriends().stream()
-                .filter(otherFriends::contains)
-                .map(this::getUserOrThrow)
-                .collect(Collectors.toList());
-    }
-
-    private User getUserOrThrow(int id) {
-        return userStorage.getById(id)
-                .orElseThrow(() -> new NotFoundException("Пользователь с id " + id + " не найден"));
-    }
-
-    private void validateDifferentUsers(int userId, int otherId) {
-        if (userId == otherId) {
-            log.warn("Операция невозможна для одного и того же пользователя: id={}", userId);
-            throw new ValidationException("Пользователи должны быть разными");
+            eventStorage.addEvent(new Event(
+                    null,
+                    System.currentTimeMillis(),
+                    userId,
+                    EventType.FRIEND,
+                    Operation.ADD,
+                    friendId
+            ));
         }
     }
 
-    private void prepareUser(User user) {
+    @Transactional
+    public void removeFriend(Long userId, Long friendId) {
+        findById(userId);
+        findById(friendId);
+
+        if (userStorage.hasFriend(userId, friendId)) {
+            userStorage.removeFriend(userId, friendId);
+
+            eventStorage.addEvent(new Event(
+                    null,
+                    System.currentTimeMillis(),
+                    userId,
+                    EventType.FRIEND,
+                    Operation.REMOVE,
+                    friendId
+            ));
+        }
+    }
+
+    public List<User> getFriends(Long userId) {
+        findById(userId);
+
+        return userStorage.findFriends(userId);
+    }
+
+    public List<User> getCommonFriends(Long userId, Long otherId) {
+        findById(userId);
+        findById(otherId);
+        validateUsers(userId, otherId);
+
+        return userStorage.findCommonFriends(userId, otherId);
+    }
+
+    private void validateUser(User user) {
+        if (user.getLogin().contains(" ")) {
+            throw new ValidationException("Логин не может содержать пробелы");
+        }
+    }
+
+    private void setUserName(User user) {
         if (user.getName() == null || user.getName().isBlank()) {
             user.setName(user.getLogin());
         }
+    }
+
+    private void validateUsers(Long userId, Long friendId) {
+        if (userId.equals(friendId)) {
+            throw new ValidationException(
+                    "Пользователь не может добавить сам себя в друзья"
+            );
+        }
+    }
+
+    public List<Film> getRecommendations(Long userId) {
+        findById(userId);
+
+        List<User> users = userStorage.findAll();
+
+        List<Long> userIds = users.stream()
+                .map(User::getId)
+                .toList();
+
+        var likedFilmsByUser =
+                filmStorage.findLikedFilmIdsByUserIds(userIds);
+
+        Set<Long> userLikedFilms = new HashSet<>(
+                likedFilmsByUser.getOrDefault(userId, List.of())
+        );
+
+        if (userLikedFilms.isEmpty()) {
+            return List.of();
+        }
+
+        Long similarUserId = null;
+        int maxCommonLikes = 0;
+
+        for (User otherUser : users) {
+            if (otherUser.getId().equals(userId)) {
+                continue;
+            }
+
+            Set<Long> otherUserLikedFilms = new HashSet<>(
+                    likedFilmsByUser.getOrDefault(
+                            otherUser.getId(), List.of()
+                    )
+            );
+
+            Set<Long> commonFilms = new HashSet<>(userLikedFilms);
+            commonFilms.retainAll(otherUserLikedFilms);
+
+            if (commonFilms.size() > maxCommonLikes) {
+                maxCommonLikes = commonFilms.size();
+                similarUserId = otherUser.getId();
+            }
+        }
+
+        if (similarUserId == null) {
+            return List.of();
+        }
+
+        Set<Long> recommendedFilmIds = new HashSet<>(
+                likedFilmsByUser.getOrDefault(
+                        similarUserId, List.of()
+                )
+        );
+
+        recommendedFilmIds.removeAll(userLikedFilms);
+
+        return filmStorage.findByIds(recommendedFilmIds);
     }
 }
